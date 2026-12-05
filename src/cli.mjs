@@ -212,9 +212,19 @@ async function doctor() {
     config.prism.pluginDir ?? 'not installed (keepalive still works)',
   ]);
 
-  const watcherPid = readPid(config.prism.watchPidFile);
+  const watcherPid = readPid(path.join(stateDir, 'watcher.pid'));
+  const foreignWatcherPid = readPid(config.prism.watchPidFile);
   const watcherUp = watcherPid > 0 && pidAlive(watcherPid);
-  rows.push(['Prism watcher', watcherUp, watcherUp ? 'pid ' + watcherPid : 'not running']);
+  const foreignUp = !watcherUp && foreignWatcherPid > 0 && pidAlive(foreignWatcherPid);
+  rows.push([
+    'Prism watcher',
+    watcherUp || foreignUp,
+    watcherUp
+      ? 'pid ' + watcherPid
+      : foreignUp
+        ? 'pid ' + foreignWatcherPid + ' (not started by this supervisor)'
+        : 'not running',
+  ]);
 
   const debugPort = readDebugPort(config.dataDir);
   rows.push(['debug port', debugPort > 0, debugPort ? String(debugPort) : 'none; Prism cannot inject']);
@@ -254,13 +264,25 @@ async function status() {
   const control = readControl(stateDir);
   const relayUp = control ? portInUse(control.port) && pidAlive(control.pid) : false;
   const supPid = readPid(path.join(stateDir, 'supervisor.pid'));
-  const watcherPid = readPid(config.prism.watchPidFile);
+  const ownWatcherPid = readPid(path.join(stateDir, 'watcher.pid'));
+  const foreignWatcherPid = readPid(config.prism.watchPidFile);
+  const watcherPid =
+    ownWatcherPid && pidAlive(ownWatcherPid)
+      ? ownWatcherPid
+      : foreignWatcherPid && pidAlive(foreignWatcherPid)
+        ? foreignWatcherPid
+        : 0;
+  const watcherOwned = watcherPid !== 0 && watcherPid === ownWatcherPid;
   const debugPort = readDebugPort(config.dataDir);
 
   console.log('relay      ' + (relayUp ? ok('running') + dim(' ' + control.endpoint) : warn('stopped')));
   console.log('supervisor ' + (pidAlive(supPid) ? ok('running') + dim(' pid ' + supPid) : warn('stopped')));
   console.log(
-    'watcher    ' + (pidAlive(watcherPid) ? ok('running') + dim(' pid ' + watcherPid) : warn('stopped'))
+    'watcher    ' +
+      (watcherPid
+        ? ok('running') +
+          dim(' pid ' + watcherPid + (watcherOwned ? '' : ' (not started by this supervisor)'))
+        : warn('stopped'))
   );
   console.log('debug port ' + (debugPort ? ok(String(debugPort)) : warn('none')));
 
@@ -338,6 +360,10 @@ async function stopAll() {
   const targets = [
     ['supervisor', readPid(path.join(stateDir, 'supervisor.pid'))],
     ['relay', control?.pid ?? 0],
+    // The watcher has to go too: left running, it relaunches Antigravity from
+    // its own environment, which no longer has CLOUD_CODE_URL. Only a watcher
+    // this supervisor spawned is stopped, so a second install is left alone.
+    ['prism watcher', readPid(path.join(stateDir, 'watcher.pid'))],
   ];
   for (const [label, pid] of targets) {
     if (pid && pidAlive(pid)) {
@@ -349,9 +375,11 @@ async function stopAll() {
       }
     }
   }
-  try {
-    fs.rmSync(path.join(stateDir, 'supervisor.pid'), { force: true });
-  } catch {}
+  for (const file of ['supervisor.pid', 'watcher.pid']) {
+    try {
+      fs.rmSync(path.join(stateDir, file), { force: true });
+    } catch {}
+  }
 }
 
 function help() {
@@ -369,7 +397,7 @@ function help() {
       '\n  doctor       Check the environment and report problems' +
       '\n  install      Add the supervisor to the Windows startup folder' +
       '\n  uninstall    Remove the startup entry' +
-      '\n  stop         Stop the supervisor and relay' +
+      '\n  stop         Stop the supervisor, relay and Prism watcher' +
       '\n\n' +
       dim('Internal: daemon, supervisor') +
       '\n\n' +

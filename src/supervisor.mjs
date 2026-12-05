@@ -43,6 +43,9 @@ export async function runSupervisor({ stateDir, port, proxyPort, options = {}, l
   const grace = 20000;
 
   const lockFile = path.join(stateDir, 'supervisor.pid');
+  // Only a watcher this supervisor spawned may be stopped or replaced. The
+  // Prism pid file is global, so it is read for information only.
+  const watcherPidFile = path.join(stateDir, 'watcher.pid');
   fs.mkdirSync(stateDir, { recursive: true });
 
   const previous = readPid(lockFile);
@@ -57,6 +60,8 @@ export async function runSupervisor({ stateDir, port, proxyPort, options = {}, l
       if (readPid(lockFile) === process.pid) fs.rmSync(lockFile, { force: true });
     } catch {}
   };
+  // watcher.pid deliberately survives the supervisor: a restarted supervisor
+  // adopts the watcher it previously spawned instead of starting a second one.
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => {
       log('received ' + signal + ', supervisor exiting');
@@ -95,8 +100,25 @@ export async function runSupervisor({ stateDir, port, proxyPort, options = {}, l
 
   function ensureWatcher(control) {
     if (!config.prism.watcher) return;
-    const watchPid = readPid(config.prism.watchPidFile);
-    if (watchPid && pidAlive(watchPid)) return;
+    const ownPid = readPid(watcherPidFile);
+    if (ownPid && pidAlive(ownPid)) return;
+
+    // The Prism watcher keeps a pid file at a path shared by every instance of
+    // this tool, so a live pid there is not proof that it is ours. Spawning a
+    // second watcher would make two processes race to relaunch the app, so
+    // leave a foreign one alone and say so.
+    const foreignPid = readPid(config.prism.watchPidFile);
+    if (foreignPid && pidAlive(foreignPid)) {
+      if (foreignPid !== ownPid) {
+        log(
+          'a Prism watcher started outside this supervisor is running (pid=' +
+            foreignPid +
+            '); leaving it alone. It will not carry the keepalive environment.'
+        );
+      }
+      return;
+    }
+
     if (Date.now() - watcherSpawnedAt < grace) return;
     watcherSpawnedAt = Date.now();
     const child = spawn(
@@ -111,7 +133,15 @@ export async function runSupervisor({ stateDir, port, proxyPort, options = {}, l
       }
     );
     child.on('error', error => log('prism watcher failed to start: ' + error.message));
+    child.on('exit', () => {
+      try {
+        if (readPid(watcherPidFile) === child.pid) fs.rmSync(watcherPidFile, { force: true });
+      } catch {}
+    });
     child.unref();
+    try {
+      fs.writeFileSync(watcherPidFile, String(child.pid) + '\n');
+    } catch {}
     log('prism watcher started (pid=' + child.pid + '); Antigravity it relaunches inherits keepalive env');
   }
 

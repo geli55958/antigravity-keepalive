@@ -101,7 +101,7 @@ node src\cli.mjs install
 | `doctor` | Check the environment and report problems |
 | `install` | Add the supervisor to the Windows startup folder |
 | `uninstall` | Remove the startup entry |
-| `stop` | Stop the supervisor and relay |
+| `stop` | Stop the supervisor, relay and the Prism watcher it started |
 
 ## Options
 
@@ -156,6 +156,17 @@ them, keep them ASCII.
 Something else is on 18765. Pass `--port <n>` with a free port to both `start`
 and `launch`.
 
+**`status` or `doctor` says the watcher was "not started by this supervisor".**
+Another install (or an older copy of this tool) already runs a Prism watcher.
+This supervisor will not start a second one, because two watchers would race to
+relaunch the app, and it will not stop one it did not start. Stop the other
+install's supervisor first if you want this one to own the watcher.
+
+**Prism stops being injected after a restart.**
+The watcher relaunches Antigravity from its own environment. If it was started
+outside this supervisor, that environment has no `CLOUD_CODE_URL` and no debug
+port, so both features are lost. Let this supervisor own the watcher.
+
 ## How it works
 
 `src/relay.mjs` is the core. It accepts a request, opens a tunnel through your
@@ -170,8 +181,13 @@ that carry an `Origin` header, so a browser page cannot use it as an open proxy.
 The path prefix is random by default for the same reason.
 
 `src/supervisor.mjs` polls every 5 seconds, restarting the relay if its port
-stops responding and the Prism watcher if its pid is gone. It passes
+stops responding and the watcher it started if its pid is gone. It passes
 `CLOUD_CODE_URL` into both children so that anything they spawn inherits it.
+
+Which watcher belongs to this supervisor is recorded in `watcher.pid` inside
+`--state-dir`. The pid file Prism writes itself sits at a global path, so it is
+only read to find out whether *some other* watcher is running — never to decide
+what to stop. Otherwise two installs would kill each other's watcher.
 
 ## Tests
 

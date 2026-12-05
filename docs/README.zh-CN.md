@@ -80,7 +80,7 @@ node src\cli.mjs install
 | `doctor` | 检查环境并报告问题 |
 | `install` | 把 supervisor 加入 Windows 启动文件夹 |
 | `uninstall` | 移除开机自启项 |
-| `stop` | 停止 supervisor 和中继 |
+| `stop` | 停止 supervisor、中继，以及它自己启动的 Prism watcher |
 
 ## 可选参数
 
@@ -125,13 +125,21 @@ type "%LOCALAPPDATA%\antigravity-keepalive\keepalive.log"
 **中继端口被占用。**
 18765 上有别的程序。给 `start` 和 `launch` 都传 `--port <n>`，换一个空闲端口。
 
+**`status` 或 `doctor` 提示 watcher「not started by this supervisor」。**
+说明另一份安装（或本工具的旧副本）已经在跑 Prism watcher。本 supervisor 不会再起第二个——两个 watcher 会抢着重启应用；也不会停掉不是自己启动的那个。如果你想让本实例接管 watcher，先把另一份的 supervisor 停掉。
+
+**重启之后棱镜不再注入。**
+watcher 是用它自己的环境变量重启 Antigravity 的。如果它是本 supervisor 之外启动的，那份环境里既没有 `CLOUD_CODE_URL` 也没有调试端口，两个功能都会失效。让本 supervisor 接管 watcher 即可。
+
 ## 实现细节
 
 `src/relay.mjs` 是核心。它接收请求，通过你的代理用 `CONNECT` 建立隧道，自己完成 TLS 握手并通过 ALPN 协商 `h2`，然后在这条 socket 上的 HTTP/2 会话里转发请求。一个定时器监视静默时长；连接空闲满 `idleMs` 时调用 `session.ping()`，并在 `ackMs` 内等待 ACK。PING 失败会直接拆掉请求，而不是让它悬着。
 
 中继还会拒绝不带预期 `Host` 头、或带 `Origin` 头的请求，所以浏览器页面无法把它当成开放代理使用。路径前缀默认是随机的，同样是出于这个考虑。
 
-`src/supervisor.mjs` 每 5 秒巡检一次：中继端口不再响应就重启中继，棱镜 watcher 的 pid 消失就重启 watcher。它把 `CLOUD_CODE_URL` 传给两个子进程，这样它们拉起的任何进程都会继承。
+`src/supervisor.mjs` 每 5 秒巡检一次：中继端口不再响应就重启中继，自己启动的 watcher 的 pid 消失就重启 watcher。它把 `CLOUD_CODE_URL` 传给两个子进程，这样它们拉起的任何进程都会继承。
+
+watcher 的归属由本实例的 `--state-dir` 下的 `watcher.pid` 记录。Prism 自己写的那个 pid 文件是全局共享路径，只能用来判断「有没有别的 watcher 在跑」，不能用来决定停谁——否则两份安装会互相杀对方的 watcher。
 
 ## 测试
 

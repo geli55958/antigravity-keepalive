@@ -3,6 +3,7 @@
 *.pid
 keepalive.json
 supervisor.pid
+watcher.pid
 
 # Node
 node_modules/
