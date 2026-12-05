@@ -1,0 +1,25 @@
+# Local state and logs
+*.log
+*.pid
+keepalive.json
+supervisor.pid
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Scratch
+_*.png
+_*.log
+_*.vbs
+_*.txt

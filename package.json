@@ -1,0 +1,34 @@
+{
+  "name": "antigravity-keepalive",
+  "version": "1.0.0",
+  "description": "Keep Antigravity long-running tasks from being cut off by the ~35s idle timeout, and keep Obsidian Prism injected after restarts.",
+  "type": "module",
+  "bin": {
+    "agk": "src/cli.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test",
+    "doctor": "node src/cli.mjs doctor",
+    "status": "node src/cli.mjs status"
+  },
+  "files": [
+    "src",
+    "bin",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "antigravity",
+    "keepalive",
+    "obsidian-prism",
+    "http2",
+    "ping",
+    "gemini",
+    "cloud-code"
+  ],
+  "license": "MIT"
+}
