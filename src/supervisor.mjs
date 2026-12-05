@@ -145,9 +145,18 @@ export async function runSupervisor({ stateDir, port, proxyPort, options = {}, l
     log('prism watcher started (pid=' + child.pid + '); Antigravity it relaunches inherits keepalive env');
   }
 
+  // A tick can outlast the interval while the relay is still probing, and two
+  // concurrent ticks would each try to spawn a daemon. Keep one at a time.
+  let ticking = false;
   async function tick() {
-    const control = await ensureRelay();
-    if (control && !options.noWatcher) ensureWatcher(control);
+    if (ticking) return;
+    ticking = true;
+    try {
+      const control = await ensureRelay();
+      if (control && !options.noWatcher) ensureWatcher(control);
+    } finally {
+      ticking = false;
+    }
   }
 
   await tick();

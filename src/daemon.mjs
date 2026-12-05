@@ -47,6 +47,9 @@ export async function runDaemon({ stateDir, port, proxyPort, logFile, log }) {
 
   const status = await probe(relay.endpoint, log);
   if (status !== 'ok') {
+    // The supervisor starts this process with stdio ignored, so the thrown
+    // message never reaches anyone; log it where the user will look.
+    log('relay not ready: ' + status);
     relay.close();
     throw new Error(status);
   }
@@ -79,10 +82,17 @@ export async function runDaemon({ stateDir, port, proxyPort, logFile, log }) {
   return relay;
 }
 
+/**
+ * How long the reachability probe may take. Callers that wait for the relay to
+ * come up must allow at least this long, or they give up on a daemon that is
+ * still working.
+ */
+export const PROBE_TIMEOUT_MS = 26000;
+
 /** Confirms the proxy can reach the model host. A 404 on the bare root is the expected answer. */
 async function probe(endpoint, log) {
   try {
-    const response = await fetch(endpoint + '/', { signal: AbortSignal.timeout(26000) });
+    const response = await fetch(endpoint + '/', { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
     await response.arrayBuffer();
     if (response.status === 404) return 'ok';
     return 'model endpoint returned HTTP ' + response.status;
@@ -114,12 +124,26 @@ export async function ensureDaemon({ stateDir, port, proxyPort, entry, logFile }
   );
   child.unref();
 
-  for (let attempt = 0; attempt < 60; attempt++) {
+  // A daemon that dies (bad proxy, port taken after the check above) must not
+  // make the caller sit through the whole timeout as if it were still working.
+  let exitCode = null;
+  child.on('exit', code => {
+    exitCode = code ?? -1;
+  });
+
+  // The daemon only writes its control file after the reachability probe, so
+  // this budget has to cover the probe plus process start. Waiting less made
+  // the supervisor give up on daemons that were still probing.
+  const deadline = Date.now() + PROBE_TIMEOUT_MS + 10000;
+  while (Date.now() < deadline) {
     await sleep(250);
     const control = readControl(stateDir);
     // Only the daemon just spawned may be returned: a stale keepalive.json from
     // an earlier run can name a port that is now served by something else.
     if (control && control.pid === child.pid && portInUse(control.port)) return control;
+    if (exitCode !== null) {
+      throw new Error('relay exited with code ' + exitCode + '; see ' + logFile);
+    }
   }
   throw new Error('relay did not become ready on port ' + port);
 }

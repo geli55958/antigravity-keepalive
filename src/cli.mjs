@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { DEFAULT_PORT, makeLogger, readControl, runDaemon, sleep } from './daemon.mjs';
+import { DEFAULT_PORT, PROBE_TIMEOUT_MS, makeLogger, readControl, runDaemon, sleep } from './daemon.mjs';
 import { detect, pidAlive, portInUse, readPid } from './discover.mjs';
 import { runSupervisor } from './supervisor.mjs';
 import { launch, readDebugPort } from './launcher.mjs';
@@ -130,7 +130,10 @@ async function startDetached() {
   });
   child.unref();
 
-  for (let attempt = 0; attempt < 60; attempt++) {
+  // The supervisor cannot report ready before its relay has passed the
+  // reachability probe, so this has to outlast that probe.
+  const deadline = Date.now() + PROBE_TIMEOUT_MS + 10000;
+  while (Date.now() < deadline) {
     await sleep(250);
     const control = readControl(stateDir);
     // A leftover keepalive.json would otherwise make this report success for a
