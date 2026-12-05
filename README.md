@@ -70,7 +70,7 @@ Obsidian Prism is optional. Without it the keepalive still works.
 ## Install
 
 ```bat
-git clone https://github.com/guili666/antigravity-keepalive.git
+git clone https://github.com/geli55958/antigravity-keepalive.git
 cd antigravity-keepalive
 node src\cli.mjs doctor
 ```

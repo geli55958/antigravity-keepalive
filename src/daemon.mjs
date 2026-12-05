@@ -117,7 +117,9 @@ export async function ensureDaemon({ stateDir, port, proxyPort, entry, logFile }
   for (let attempt = 0; attempt < 60; attempt++) {
     await sleep(250);
     const control = readControl(stateDir);
-    if (control && portInUse(control.port)) return control;
+    // Only the daemon just spawned may be returned: a stale keepalive.json from
+    // an earlier run can name a port that is now served by something else.
+    if (control && control.pid === child.pid && portInUse(control.port)) return control;
   }
   throw new Error('relay did not become ready on port ' + port);
 }

@@ -50,7 +50,7 @@ supervisor
 ## 安装
 
 ```bat
-git clone https://github.com/guili666/antigravity-keepalive.git
+git clone https://github.com/geli55958/antigravity-keepalive.git
 cd antigravity-keepalive
 node src\cli.mjs doctor
 ```

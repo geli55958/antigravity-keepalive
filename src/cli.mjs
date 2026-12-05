@@ -133,7 +133,10 @@ async function startDetached() {
   for (let attempt = 0; attempt < 60; attempt++) {
     await sleep(250);
     const control = readControl(stateDir);
-    if (control && portInUse(control.port)) {
+    // A leftover keepalive.json would otherwise make this report success for a
+    // supervisor that never came up, so require the one we spawned to own it.
+    const ownPid = readPid(path.join(stateDir, 'supervisor.pid'));
+    if (control && ownPid === child.pid && portInUse(control.port) && pidAlive(control.pid)) {
       console.log(ok('supervisor running') + dim(' relay at ' + control.endpoint));
       return;
     }
