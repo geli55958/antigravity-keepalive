@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { openModelConnection, startRelay } from './relay.mjs';
-import { portInUse } from './discover.mjs';
+import { pidAlive, portInUse } from './discover.mjs';
 
 export const DEFAULT_PORT = 18765;
 export const DEFAULT_PROXY_PORT = 10808;
@@ -95,8 +95,16 @@ async function probe(endpoint, log) {
 /** Starts a detached daemon if the port is not already served. Returns the control record. */
 export async function ensureDaemon({ stateDir, port, proxyPort, entry, logFile }) {
   const existing = readControl(stateDir);
-  if (existing && portInUse(existing.port)) return existing;
-  if (portInUse(port)) return { endpoint: 'http://127.0.0.1:' + port + '/keepalive', port };
+  if (existing && portInUse(existing.port) && pidAlive(existing.pid)) return existing;
+
+  // A listener we do not own must not be adopted: the caller's environment
+  // would then point at it while we know nothing about its proxy, and the
+  // result is a proxy URL built from `undefined`.
+  if (portInUse(port)) {
+    throw new Error(
+      'port ' + port + ' is already in use by another process; stop it or pass --port <n>'
+    );
+  }
 
   const { spawn } = await import('node:child_process');
   const child = spawn(
