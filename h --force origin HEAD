@@ -1,0 +1,74 @@
+[33mcommit b803b10dacfd53352b28f92e3ec080b9a9ed4593[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m
+Author: geli55958 <lige55958@gmail.com>
+Date:   Sat Dec 5 10:16:59 2026 +0800
+
+    Let the relay finish probing before giving up on it
+    
+    Startup after a login showed the supervisor reporting three consecutive
+    failures and taking 62s to come up. The daemon writes its control file only
+    after the reachability probe, which may take 26s, but ensureDaemon waited 15s
+    and `start` waited the same. Both now budget for the probe, and a daemon that
+    exits early reports its exit code instead of being waited on as if alive.
+    
+    The failure reason was also invisible: the daemon runs with stdio ignored, so
+    the probe result now goes to the relay log before it throws. And a tick that
+    outlasts the poll interval no longer overlaps with the next one, which had
+    each trying to spawn its own daemon.
+
+[33mcommit f17ab8f49a9cff528a465e87993f1499ec25d69c[m
+Author: geli55958 <lige55958@gmail.com>
+Date:   Sat Dec 5 10:16:59 2026 +0800
+
+    Verify relay ownership before reporting readiness
+    
+    A stale keepalive.json from an earlier run made both `start` and
+    ensureDaemon() report success while the port was served by something else,
+    and `start` did not even check that the relay pid was alive. Both now require
+    the record to belong to the process just spawned.
+    
+    Also fix the clone URL in both READMEs: it pointed at guili666 instead of the
+    real repository owner, so following the install steps failed.
+
+[33mcommit a622d634a1dc357218962ab65a09d898c8eba359[m
+Author: geli55958 <lige55958@gmail.com>
+Date:   Sat Dec 5 10:16:59 2026 +0800
+
+    Refuse to adopt a foreign listener on the relay port
+    
+    ensureDaemon returned a control record with no proxyPort when the port was
+    already served by a process we did not start, so keepaliveEnv then built
+    http://127.0.0.1:undefined. Only reuse a listener whose own pid is alive,
+    and fail loudly otherwise.
+
+[33mcommit 722cbbf7af68a07239b7b388e6d03c682fc01c2c[m
+Author: geli55958 <lige55958@gmail.com>
+Date:   Sat Dec 5 10:16:59 2026 +0800
+
+    Track watcher ownership so two installs cannot kill each other's
+    
+    The Prism watcher writes its pid to a global path, and stop treated any live
+    pid there as its own. Running two installs — or testing against a live system —
+    made one stop the other's watcher, which then relaunched Antigravity without
+    CLOUD_CODE_URL or the debug port, losing both features silently.
+    
+    Ownership now lives in watcher.pid inside --state-dir. The global file is only
+    read to detect a foreign watcher: this supervisor neither replaces nor stops
+    one it did not start, and logs that it is leaving it alone. stop and status
+    report which case applies.
+
+[33mcommit 85664abe9d4497b284b4d8832a7f9d66fe402e99[m
+Author: geli55958 <lige55958@gmail.com>
+Date:   Sat Dec 5 10:16:59 2026 +0800
+
+    Keep Antigravity tasks alive and Prism injected
+    
+    Antigravity drops a generation that stays silent for about 35 seconds, and
+    Obsidian Prism's CDP injection silently fails whenever the app is not launched
+    with --remote-debugging-port=0. Both look like unrelated bugs and neither is
+    reported anywhere.
+    
+    The relay holds one HTTP/2 connection to the model endpoint and PINGs it during
+    silence, which keeps the intermediary from deciding the connection is dead. A
+    supervisor owns both the relay and the Prism watcher so that CLOUD_CODE_URL
+    reaches the app Antigravity relaunches: environment variables only flow parent
+    to child, so the watcher has to be started with it.
